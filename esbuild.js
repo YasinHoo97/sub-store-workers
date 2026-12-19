@@ -3,6 +3,7 @@ const { build } = require('esbuild');
 const path = require('path');
 const fs = require('fs');
 const { patchFileUsage } = require('./scripts/file-usage-patch.cjs');
+const { precompilePeggy } = require('./scripts/peggy-precompile.cjs');
 
 // 路径配置
 const WORKERS_SRC = path.resolve(__dirname, 'src');
@@ -162,42 +163,14 @@ const peggyPrecompilePlugin = {
 
                 const source = fs.readFileSync(args.path, 'utf8');
 
-                // \u63d0\u53d6\u6587\u6cd5\u5b57\u7b26\u4e32
-                const grammarMatch = source.match(
-                    /const grammars\s*=\s*String\.raw`([\s\S]*?)`;/,
-                );
-                if (!grammarMatch) {
-                    console.warn(
-                        `[peggy-precompile] Could not find grammar in ${args.path}`,
-                    );
-                    return null;
-                }
-
-                const grammar = grammarMatch[1];
-
                 try {
-                    const peggy = require('peggy');
-                    // 生成解析器源码
-                    const parserSource = peggy.generate(grammar, {
-                        output: 'source',
-                        format: 'commonjs',
-                    });
-
-                    // 构建替代模块
-                    const contents = `
-let parser;
-export default function getParser() {
-    if (!parser) {
-        parser = (function() {
-            var module = { exports: {} };
-            var exports = module.exports;
-            ${parserSource}
-            return module.exports;
-        })();
-    }
-    return parser;
-}
-`;
+                    const contents = precompilePeggy(source);
+                    if (!contents) {
+                        console.warn(
+                            `[peggy-precompile] Could not find grammar in ${args.path}`,
+                        );
+                        return null;
+                    }
                     console.log(
                         `[peggy-precompile] Pre-compiled: ${path.basename(args.path)}`,
                     );
@@ -206,7 +179,7 @@ export default function getParser() {
                     console.error(
                         `[peggy-precompile] Failed to compile ${path.basename(args.path)}: ${e.message}`,
                     );
-                    return null; // 回退到原始处理
+                    throw e;
                 }
             },
         );
